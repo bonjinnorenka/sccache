@@ -30,6 +30,7 @@ pub struct S3Cache {
     server_side_encryption_aws_kms: Option<bool>,
     server_side_encryption_kms_key_id: Option<String>,
     enable_virtual_host_style: Option<bool>,
+    storage_class: Option<String>,
 }
 
 impl S3Cache {
@@ -45,6 +46,7 @@ impl S3Cache {
             server_side_encryption_aws_kms: None,
             server_side_encryption_kms_key_id: None,
             enable_virtual_host_style: None,
+            storage_class: None,
         }
     }
     pub fn with_region(mut self, region: Option<String>) -> Self {
@@ -84,6 +86,10 @@ impl S3Cache {
         self.enable_virtual_host_style = enable_virtual_host_style;
         self
     }
+    pub fn with_storage_class(mut self, storage_class: Option<String>) -> Self {
+        self.storage_class = storage_class;
+        self
+    }
     pub fn build(self) -> Result<Operator> {
         let mut builder = S3::default().bucket(&self.bucket).root(&self.key_prefix);
 
@@ -121,6 +127,10 @@ impl S3Cache {
         } else if self.server_side_encryption.unwrap_or_default() {
             // SSE-S3 with an S3-managed key (AES256).
             builder = builder.server_side_encryption_with_s3_key();
+        }
+
+        if let Some(storage_class) = &self.storage_class {
+            builder = builder.default_storage_class(storage_class);
         }
 
         let op = Operator::new(builder)?
@@ -223,6 +233,48 @@ mod test {
         for (name, endpoint, use_ssl, expected) in cases {
             let actual = endpoint_resolver(endpoint, use_ssl)?;
             assert_eq!(actual, expected, "{}", name);
+        }
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_storage_class_header_on_write() -> Result<()> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        for storage_class in [None, Some("EXPRESS_ONEZONE")] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            let endpoint = format!("http://{}", listener.local_addr()?);
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await?;
+                let mut request = Vec::new();
+                let mut buf = [0; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = socket.read(&mut buf).await?;
+                    assert_ne!(n, 0, "connection closed before the end of headers");
+                    request.extend_from_slice(&buf[..n]);
+                }
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .await?;
+                Ok::<_, std::io::Error>(String::from_utf8_lossy(&request).to_lowercase())
+            });
+
+            S3Cache::new("bucket".to_owned(), String::new(), true)
+                .with_region(Some("us-east-1".to_owned()))
+                .with_endpoint(Some(endpoint))
+                .with_storage_class(storage_class.map(str::to_owned))
+                .build()?
+                .write("key", "value")
+                .await?;
+
+            let request = server.await??;
+            assert!(request.starts_with("put /bucket/key "), "{request}");
+            assert_eq!(
+                request.contains("\r\nx-amz-storage-class: express_onezone\r\n"),
+                storage_class.is_some(),
+                "{request}"
+            );
         }
 
         Ok(())

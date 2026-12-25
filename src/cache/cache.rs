@@ -539,6 +539,7 @@ pub fn build_single_cache(
                 .with_server_side_encryption_aws_kms(c.server_side_encryption_aws_kms)
                 .with_server_side_encryption_kms_key_id(c.server_side_encryption_kms_key_id.clone())
                 .with_enable_virtual_host_style(c.enable_virtual_host_style)
+                .with_storage_class(c.storage_class.clone())
                 .build()
                 .map_err(|err| anyhow!("create s3 cache failed: {err:?}"))?;
 
@@ -800,6 +801,7 @@ mod test {
                 server_side_encryption_aws_kms: None,
                 server_side_encryption_kms_key_id: None,
                 enable_virtual_host_style: None,
+                storage_class: None,
                 rw_mode: configured_mode,
             };
             let single_cache_config = Config {

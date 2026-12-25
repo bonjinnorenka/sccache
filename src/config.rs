@@ -484,6 +484,7 @@ pub struct S3CacheConfig {
     pub server_side_encryption_aws_kms: Option<bool>,
     pub server_side_encryption_kms_key_id: Option<String>,
     pub enable_virtual_host_style: Option<bool>,
+    pub storage_class: Option<String>,
     #[serde(default)]
     pub rw_mode: CacheModeConfig,
 }
@@ -911,6 +912,8 @@ fn config_from_env() -> Result<EnvConfig> {
         let endpoint = string_from_env_var("SCCACHE_ENDPOINT");
         let key_prefix = key_prefix_from_env_var("SCCACHE_S3_KEY_PREFIX");
         let enable_virtual_host_style = bool_from_env_var("SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE")?;
+        let storage_class =
+            string_from_env_var("SCCACHE_S3_STORAGE_CLASS").filter(|s| !s.is_empty());
         let rw_mode =
             cache_mode_from_env_var("SCCACHE_S3_RW_MODE").unwrap_or(CacheModeConfig::ReadWrite);
 
@@ -925,6 +928,7 @@ fn config_from_env() -> Result<EnvConfig> {
             server_side_encryption_aws_kms,
             server_side_encryption_kms_key_id,
             enable_virtual_host_style,
+            storage_class,
             rw_mode,
         })
     } else {
@@ -2539,6 +2543,28 @@ fn test_s3_no_credentials_valid_false() {
 #[test]
 #[serial(config_from_env)]
 #[cfg(feature = "s3")]
+fn test_s3_storage_class_from_env() {
+    for (value, expected) in [("EXPRESS_ONEZONE", Some("EXPRESS_ONEZONE")), ("", None)] {
+        unsafe {
+            env::set_var("SCCACHE_BUCKET", "my-bucket");
+            env::set_var("SCCACHE_S3_STORAGE_CLASS", value);
+        }
+
+        let cfg = config_from_env();
+
+        unsafe {
+            env::remove_var("SCCACHE_BUCKET");
+            env::remove_var("SCCACHE_S3_STORAGE_CLASS");
+        }
+
+        let s3 = cfg.unwrap().cache.s3.unwrap();
+        assert_eq!(s3.storage_class.as_deref(), expected);
+    }
+}
+
+#[test]
+#[serial(config_from_env)]
+#[cfg(feature = "s3")]
 fn test_s3_sse_kms_from_env() {
     unsafe {
         env::set_var("SCCACHE_BUCKET", "my-bucket");
@@ -2975,6 +3001,7 @@ region = "us-east-2"
 endpoint = "s3-us-east-1.amazonaws.com"
 use_ssl = true
 key_prefix = "s3prefix"
+storage_class = "EXPRESS_ONEZONE"
 no_credentials = true
 server_side_encryption = false
 rw_mode = "READ_WRITE"
@@ -3063,6 +3090,7 @@ key_prefix = "cosprefix"
                     server_side_encryption_aws_kms: None,
                     server_side_encryption_kms_key_id: None,
                     enable_virtual_host_style: None,
+                    storage_class: Some("EXPRESS_ONEZONE".to_owned()),
                     rw_mode: CacheModeConfig::ReadWrite,
                 }),
                 webdav: Some(WebdavCacheConfig {
