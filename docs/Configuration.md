@@ -138,7 +138,9 @@ bucket = "name"
 endpoint = "s3-us-east-1.amazonaws.com"
 use_ssl = true
 key_prefix = "s3prefix"
-storage_class = "EXPRESS_ONEZONE"
+# Storage class of written cache objects. Accepted values depend on the service.
+# AWS general purpose buckets do not accept EXPRESS_ONEZONE.
+# storage_class = "EXPRESS_ONEZONE"
 # SSE-S3 with an S3-managed key (AES256).
 server_side_encryption = false
 # SSE-KMS with the AWS-managed KMS key (aws/s3).
